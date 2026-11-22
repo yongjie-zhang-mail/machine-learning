@@ -4,7 +4,7 @@ import shutil
 import sys
 
 # 默认用法: 把脚本放进待处理目录执行 python move_ff.py
-#   递归移平子文件夹 + 去文件名方括号 + 删空目录 + 根目录文件改名
+#   递归移平子文件夹 + 清理文件名（方括号、@ 前缀）+ 删空目录 + 根目录文件改名
 # 其它用法: python move_ff.py [目录] [move|rename] [-r] [-d] [--no-recursive]
 
 
@@ -35,6 +35,17 @@ def remove_brackets(name):
     return new_base + ext if new_base else name
 
 
+def remove_at_prefix(name):
+    """去掉最后一个 @ 及其之前的字符；@ 后为空时保留原名。"""
+    _, separator, suffix = name.rpartition('@')
+    return suffix if separator and suffix else name
+
+
+def clean_filename(name):
+    """依次去掉文件名中的方括号和 @ 前缀。"""
+    return remove_at_prefix(remove_brackets(name))
+
+
 def _unique_path(root_dir, filename):
     """
     在 root_dir 下为 filename 生成一个不冲突的路径（冲突时追加 _1、_2 ...）。
@@ -60,10 +71,10 @@ def _resolve_dir(path):
 
 
 def _rename_in_dir(root_dir, recursive=False, rename_dirs=False):
-    """去掉目录下文件名（rename_dirs 时含目录名）中的方括号；recursive 时含各级子目录。"""
+    """清理文件名（rename_dirs 时含目录名）中的方括号和 @ 前缀；recursive 时含各级子目录。"""
     for current_root, dirs, files in os.walk(root_dir):
         for filename in files:
-            new_name = remove_brackets(filename)
+            new_name = clean_filename(filename)
             if new_name == filename:
                 continue
             new_path = _unique_path(current_root, new_name)
@@ -72,7 +83,7 @@ def _rename_in_dir(root_dir, recursive=False, rename_dirs=False):
 
         if rename_dirs:
             for i, dirname in enumerate(dirs):
-                new_name = remove_brackets(dirname)
+                new_name = clean_filename(dirname)
                 if new_name == dirname:
                     continue
                 new_path = os.path.join(current_root, new_name)
@@ -90,8 +101,8 @@ def _rename_in_dir(root_dir, recursive=False, rename_dirs=False):
 def move_files_from_subfolders(root_dir, recursive=True, remove_brackets_in_name=True,
                                delete_empty_dirs=True):
     """
-    一次性完成：递归把各级子文件夹中的文件移到根目录（顺带去掉文件名方括号）、
-    删除空子文件夹，并对根目录原有文件也做一次去方括号重命名。
+    一次性完成：递归把各级子文件夹中的文件移到根目录（顺带清理文件名）、
+    删除空子文件夹，并对根目录原有文件也做一次清理重命名。
     """
     if not (root_dir := _resolve_dir(root_dir)):
         return
@@ -107,10 +118,10 @@ def move_files_from_subfolders(root_dir, recursive=True, remove_brackets_in_name
             continue
         pending.extend(os.path.join(current_root, f) for f in files)
 
-    # 2. 移动到根目录，并去掉文件名中的方括号
+    # 2. 移动到根目录，并清理文件名
     for src_path in pending:
         filename = os.path.basename(src_path)
-        dest_name = remove_brackets(filename) if remove_brackets_in_name else filename
+        dest_name = clean_filename(filename) if remove_brackets_in_name else filename
         dest_path = _unique_path(root_dir, dest_name)  # 目标已存在时自动加后缀
         shutil.move(src_path, dest_path)
         print(f"  移动文件: {filename} -> {os.path.basename(dest_path)}")
@@ -126,7 +137,7 @@ def move_files_from_subfolders(root_dir, recursive=True, remove_brackets_in_name
             os.rmdir(current_root)
             print(f"删除空子文件夹: {current_root}")
 
-    # 4. 根目录原有的文件也去掉方括号
+    # 4. 根目录原有的文件也清理文件名
     if remove_brackets_in_name:
         _rename_in_dir(root_dir)
 
@@ -134,11 +145,11 @@ def move_files_from_subfolders(root_dir, recursive=True, remove_brackets_in_name
 
 
 def rename_files_remove_brackets(root_dir, recursive=False, rename_dirs=False):
-    """只改名不移动：去掉目录下文件名（rename_dirs 时含目录名）中的方括号。"""
+    """只改名不移动：清理文件名（rename_dirs 时含目录名）中的方括号和 @ 前缀。"""
     if not (root_dir := _resolve_dir(root_dir)):
         return
 
-    print(f"开始去除方括号: {root_dir} (recursive={recursive})")
+    print(f"开始清理文件名: {root_dir} (recursive={recursive})")
 
     _rename_in_dir(root_dir, recursive=recursive, rename_dirs=rename_dirs)
 
