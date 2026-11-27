@@ -28,9 +28,12 @@ class OpenSandboxClient:
             domain=f"{self.domain}/opensandbox",
             api_key=self.api_key,
             protocol="https",
-            use_server_proxy=False,                          # 跨集群/公网接入必须 False
-            request_timeout=timedelta(seconds=600),          # 首次拉镜像较慢，务必调大（默认 30s 会超时）
-            transport=httpx.AsyncHTTPTransport(verify=False) # 自签证书环境跳过校验
+            # 跨集群/公网接入必须 False
+            use_server_proxy=False,
+            # 首次拉镜像较慢，务必调大（默认 30s 会超时）                          
+            request_timeout=timedelta(seconds=600),    
+            # 自签证书环境跳过校验      
+            transport=httpx.AsyncHTTPTransport(verify=False) 
         )
 
     async def create_sandbox(self, with_vault=False, with_renew=False):
@@ -49,11 +52,13 @@ class OpenSandboxClient:
         sandbox = await Sandbox.create(
             self.image,
             connection_config=self.config,
-            entrypoint=["/opt/application/run.sh"],      # 关键：拉起 code-server / VNC / 浏览器 / terminal 全部服务
+            # 关键：拉起 code-server / VNC / 浏览器 / terminal 全部服务
+            entrypoint=["/opt/application/run.sh"],      
             resource={"cpu": "1", "memory": "2Gi"},
             timeout=timedelta(hours=1),
             ready_timeout=timedelta(seconds=600),
-            secure_access=True,                           # 关键：开启端点访问认证
+            # 关键：开启端点访问认证
+            secure_access=True,                           
             # 交互续期：经 ingress 网关的访问会把过期时间推到 max(now + 1h, 当前过期时间)
             # 当前服务端不支持 lifecycle.renewalPolicy，用 1.x 兼容的 extensions key
             extensions={"access.renew.extend.seconds": "3600"} if with_renew else None,
