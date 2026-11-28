@@ -3,9 +3,9 @@ import re
 import shutil
 import sys
 
-# 默认用法: 把脚本放进待处理目录执行 python move_ff.py
+# 用法: 把脚本放进待处理目录执行 python move_ff.py，只处理脚本所在目录
 #   递归移平子文件夹 + 清理文件名（方括号、@ 前缀）+ 删空目录 + 根目录文件改名
-# 其它用法: python move_ff.py [目录] [move|rename] [-r] [-d] [--no-recursive]
+#   python move_ff.py shortcuts: 递归查找快捷方式（符号链接、.lnk 文件）并打印输出
 
 
 def remove_brackets(name):
@@ -70,36 +70,7 @@ def _resolve_dir(path):
     return path
 
 
-def _rename_in_dir(root_dir, recursive=False, rename_dirs=False):
-    """清理文件名（rename_dirs 时含目录名）中的方括号和 @ 前缀；recursive 时含各级子目录。"""
-    for current_root, dirs, files in os.walk(root_dir):
-        for filename in files:
-            new_name = clean_filename(filename)
-            if new_name == filename:
-                continue
-            new_path = _unique_path(current_root, new_name)
-            os.rename(os.path.join(current_root, filename), new_path)
-            print(f"  重命名文件: {filename} -> {os.path.basename(new_path)}")
-
-        if rename_dirs:
-            for i, dirname in enumerate(dirs):
-                new_name = clean_filename(dirname)
-                if new_name == dirname:
-                    continue
-                new_path = os.path.join(current_root, new_name)
-                if os.path.exists(new_path):  # 目录无法合并，跳过
-                    print(f"  跳过（目标已存在）: {dirname}")
-                    continue
-                os.rename(os.path.join(current_root, dirname), new_path)
-                dirs[i] = new_name  # 同步给 os.walk，保证还能继续下钻
-                print(f"  重命名目录: {dirname} -> {new_name}")
-
-        if not recursive:  # 只处理一层
-            break
-
-
-def move_files_from_subfolders(root_dir, recursive=True, remove_brackets_in_name=True,
-                               delete_empty_dirs=True):
+def move_files_from_subfolders(root_dir):
     """
     一次性完成：递归把各级子文件夹中的文件移到根目录（顺带清理文件名）、
     删除空子文件夹，并对根目录原有文件也做一次清理重命名。
@@ -113,58 +84,75 @@ def move_files_from_subfolders(root_dir, recursive=True, remove_brackets_in_name
     pending = []
     for current_root, dirs, files in os.walk(root_dir):
         if current_root == root_dir:
-            if not recursive:  # 只处理一层子目录
-                dirs[:] = []
             continue
         pending.extend(os.path.join(current_root, f) for f in files)
 
     # 2. 移动到根目录，并清理文件名
     for src_path in pending:
         filename = os.path.basename(src_path)
-        dest_name = clean_filename(filename) if remove_brackets_in_name else filename
-        dest_path = _unique_path(root_dir, dest_name)  # 目标已存在时自动加后缀
+        dest_path = _unique_path(root_dir, clean_filename(filename))  # 目标已存在时自动加后缀
         shutil.move(src_path, dest_path)
         print(f"  移动文件: {filename} -> {os.path.basename(dest_path)}")
 
     # 3. 自底向上删除空子文件夹
-    if delete_empty_dirs:
-        for current_root, dirs, files in os.walk(root_dir, topdown=False):
-            if current_root == root_dir:
-                continue
-            if os.listdir(current_root):  # 如果非空
-                print(f"警告：子文件夹非空，未删除 - {current_root}")
-                continue
-            os.rmdir(current_root)
-            print(f"删除空子文件夹: {current_root}")
+    for current_root, dirs, files in os.walk(root_dir, topdown=False):
+        if current_root == root_dir:
+            continue
+        if os.listdir(current_root):  # 如果非空
+            print(f"警告：子文件夹非空，未删除 - {current_root}")
+            continue
+        os.rmdir(current_root)
+        print(f"删除空子文件夹: {current_root}")
 
     # 4. 根目录原有的文件也清理文件名
-    if remove_brackets_in_name:
-        _rename_in_dir(root_dir)
+    for filename in os.listdir(root_dir):
+        src_path = os.path.join(root_dir, filename)
+        if not os.path.isfile(src_path):
+            continue
+        new_name = clean_filename(filename)
+        if new_name == filename:
+            continue
+        new_path = _unique_path(root_dir, new_name)
+        os.rename(src_path, new_path)
+        print(f"  重命名文件: {filename} -> {os.path.basename(new_path)}")
 
     print("处理完成。")
 
 
-def rename_files_remove_brackets(root_dir, recursive=False, rename_dirs=False):
-    """只改名不移动：清理文件名（rename_dirs 时含目录名）中的方括号和 @ 前缀。"""
+def find_shortcuts(root_dir):
+    """递归查找并打印快捷方式：符号链接（标注指向目标，失效时标注）和 .lnk 文件。"""
     if not (root_dir := _resolve_dir(root_dir)):
         return
 
-    print(f"开始清理文件名: {root_dir} (recursive={recursive})")
+    print(f"开始查找快捷方式: {root_dir}")
 
-    _rename_in_dir(root_dir, recursive=recursive, rename_dirs=rename_dirs)
+    count = 0
+    for current_root, dirs, files in os.walk(root_dir):
+        # os.walk 默认不下钻符号链接目录，故目录链接可与文件一并检出
+        for name in dirs + files:
+            path = os.path.join(current_root, name)
+            if os.path.islink(path):
+                broken = "" if os.path.exists(path) else "  (目标不存在)"
+                count += 1
+                print(f"  [符号链接] {path} -> {os.readlink(path)}{broken}")
+            elif name.lower().endswith(".lnk") and os.path.isfile(path):
+                count += 1
+                print(f"  [快捷方式] {path}")
 
-    print("处理完成。")
+    print(f"查找完成，共发现 {count} 个快捷方式。")
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    flags = {a for a in args if a.startswith("-")}
-    target_dir = next((a for a in args if not a.startswith("-") and a not in ("move", "rename")),
-                      os.path.dirname(os.path.abspath(__file__)))
 
-    if "rename" in args:
-        rename_files_remove_brackets(target_dir,
-                                     recursive=bool({"-r", "--recursive"} & flags),
-                                     rename_dirs=bool({"-d", "--dirs"} & flags))
+    # 只处理脚本所在目录：无参数执行移平+清理，唯一可选命令为 shortcuts
+    if args and args != ["shortcuts"]:
+        print(f"错误：无法识别的参数 - {' '.join(args)}")
+        print("用法: python move_ff.py [shortcuts]")
+        sys.exit(1)
+
+    root_dir = os.path.dirname(os.path.abspath(__file__))
+    if args:
+        find_shortcuts(root_dir)
     else:
-        move_files_from_subfolders(target_dir, recursive="--no-recursive" not in flags)
+        move_files_from_subfolders(root_dir)
