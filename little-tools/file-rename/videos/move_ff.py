@@ -5,7 +5,8 @@ import sys
 
 # 用法: 把脚本放进待处理目录执行 python move_ff.py，只处理脚本所在目录
 #   递归移平子文件夹 + 清理文件名（方括号、@ 前缀）+ 删空目录 + 根目录文件改名
-#   python move_ff.py shortcuts: 递归查找快捷方式（符号链接、.lnk 文件）并打印输出
+#   python move_ff.py rename: 递归清理当前目录及所有子目录中的文件名
+#   python move_ff.py urls: 递归查找并删除 .url 文件
 
 
 def remove_brackets(name):
@@ -105,54 +106,65 @@ def move_files_from_subfolders(root_dir):
         print(f"删除空子文件夹: {current_root}")
 
     # 4. 根目录原有的文件也清理文件名
-    for filename in os.listdir(root_dir):
-        src_path = os.path.join(root_dir, filename)
-        if not os.path.isfile(src_path):
-            continue
-        new_name = clean_filename(filename)
-        if new_name == filename:
-            continue
-        new_path = _unique_path(root_dir, new_name)
-        os.rename(src_path, new_path)
-        print(f"  重命名文件: {filename} -> {os.path.basename(new_path)}")
+    rename_files_recursively(root_dir)
 
     print("处理完成。")
 
 
-def find_shortcuts(root_dir):
-    """递归查找并打印快捷方式：符号链接（标注指向目标，失效时标注）和 .lnk 文件。"""
+def rename_files_recursively(root_dir):
+    """递归清理当前目录及所有子目录中的文件名。"""
     if not (root_dir := _resolve_dir(root_dir)):
         return
 
-    print(f"开始查找快捷方式: {root_dir}")
+    print(f"开始递归清理文件名: {root_dir}")
+    for current_root, dirs, files in os.walk(root_dir):
+        for filename in files:
+            new_name = clean_filename(filename)
+            if new_name == filename:
+                continue
+            src_path = os.path.join(current_root, filename)
+            new_path = _unique_path(current_root, new_name)
+            os.rename(src_path, new_path)
+            print(f"  重命名文件: {src_path} -> {new_path}")
+
+    print("重命名完成。")
+
+
+def delete_url_files(root_dir):
+    """递归查找并删除所有 .url 文件。"""
+    if not (root_dir := _resolve_dir(root_dir)):
+        return
+
+    print(f"开始查找并删除 .url 文件: {root_dir}")
 
     count = 0
     for current_root, dirs, files in os.walk(root_dir):
-        # os.walk 默认不下钻符号链接目录，故目录链接可与文件一并检出
-        for name in dirs + files:
-            path = os.path.join(current_root, name)
-            if os.path.islink(path):
-                broken = "" if os.path.exists(path) else "  (目标不存在)"
-                count += 1
-                print(f"  [符号链接] {path} -> {os.readlink(path)}{broken}")
-            elif name.lower().endswith(".lnk") and os.path.isfile(path):
-                count += 1
-                print(f"  [快捷方式] {path}")
+        for filename in files:
+            if not filename.lower().endswith(".url"):
+                continue
+            path = os.path.join(current_root, filename)
+            os.remove(path)
+            count += 1
+            print(f"  已删除: {path}")
 
-    print(f"查找完成，共发现 {count} 个快捷方式。")
+    print(f"处理完成，共删除 {count} 个 .url 文件。")
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
 
-    # 只处理脚本所在目录：无参数执行移平+清理，唯一可选命令为 shortcuts
-    if args and args != ["shortcuts"]:
+    # 只处理脚本所在目录：无参数执行移平+清理，也可单独执行重命名或删除 .url 文件
+    commands = {
+        "rename": rename_files_recursively,
+        "urls": delete_url_files,
+    }
+    if args and (len(args) != 1 or args[0] not in commands):
         print(f"错误：无法识别的参数 - {' '.join(args)}")
-        print("用法: python move_ff.py [shortcuts]")
+        print("用法: python move_ff.py [rename|urls]")
         sys.exit(1)
 
     root_dir = os.path.dirname(os.path.abspath(__file__))
     if args:
-        find_shortcuts(root_dir)
+        commands[args[0]](root_dir)
     else:
         move_files_from_subfolders(root_dir)
