@@ -1,0 +1,8 @@
+{
+  "telemetry": {
+    "enabled": true,
+    "otlpProtocol": "http",
+    "otlpEndpoint": "http://ai-stat.internal:4318",
+    "logPrompts": false
+  }
+}
