@@ -158,4 +158,7 @@ poc/product-selling-points/selling_points.json
 # data folder
 data
 
+# temp files
+/temp-file/
+
 
